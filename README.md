@@ -1,9 +1,9 @@
 # GsyncSwitch
 Simple and light Windows App to switch G-Sync, HDR on/off, Vsync, Frame limiter, resolutions/frequencies, monitors with one click in taskbar
 
-.NET 6.0 runtime needed to run the app :
-https://dotnet.microsoft.com/en-us/download/dotnet/6.0<br/>
-(just take what's under ".NET Desktop Runtime 6.x.x.x")
+.NET 10.0 runtime needed to run the app :
+https://dotnet.microsoft.com/en-us/download/dotnet/10.0<br/>
+(just take what's under ".NET Desktop Runtime 10.x.x")
 
 (Vsync and Frame limiter are the global 3D settings you can change in NVCP)
 
