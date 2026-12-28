@@ -71,4 +71,6 @@ GsyncSwitchCli help
 
 The exit code is 0 if the command worked, 1 if it failed and 2 if it was not understood. Errors go to stderr.
 
+HDR is switched through Windows, which only allows it from the desktop you are signed in to. In Task Scheduler, choose "Run only when user is logged on" for a task that uses the HDR commands.
+
 The G-Sync and V-Sync modes to go back to are kept in the registry, under `HKEY_CURRENT_USER\SOFTWARE\GsyncSwitchNVAPI`. They are saved when G-Sync or V-Sync is turned off with this tool or with the app.

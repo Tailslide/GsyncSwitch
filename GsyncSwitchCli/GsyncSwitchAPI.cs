@@ -10,15 +10,15 @@ namespace GsyncSwitchCli
 
     enum HdrState { Off = 0, On = 1, Mixed = 2 }
 
-    /// <summary>A call into the NVIDIA driver failed.</summary>
+    /// <summary>The NVIDIA driver, or Windows for HDR, reported an error.</summary>
     class DriverException(int status, string message) : Exception(message)
     {
         public int Status { get; } = status;
     }
 
     /// <summary>
-    /// Reads and changes the global NVIDIA settings through GsyncSwitchNVAPI.dll.
-    /// Every method throws <see cref="DriverException"/> if the driver reports an error.
+    /// Reads and changes the global NVIDIA settings and HDR through GsyncSwitchNVAPI.dll.
+    /// Every method throws <see cref="DriverException"/> if that fails.
     /// </summary>
     static class GsyncSwitchAPI
     {
@@ -49,7 +49,7 @@ namespace GsyncSwitchCli
             byte[] buffer = new byte[256];
             NVAPIWrapperGetErrorMessage(status, buffer, buffer.Length);
             string text = Encoding.ASCII.GetString(buffer).Split('\0')[0];
-            throw new DriverException(status, text.Length > 0 ? text : $"NVIDIA driver error {status}");
+            throw new DriverException(status, text.Length > 0 ? text : $"error {status}");
         }
 
         const string Dll = "GsyncSwitchNVAPI.dll";

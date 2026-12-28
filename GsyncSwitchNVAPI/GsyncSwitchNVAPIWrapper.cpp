@@ -1,4 +1,6 @@
-// GsyncSwitchNVAPI.dll: a small C interface over NVAPI, used by the tray app and the command line tool.
+// GsyncSwitchNVAPI.dll: a small C interface for the tray app and the command line tool. It uses NVAPI for
+// everything but HDR, which it switches through Windows: the NVIDIA driver can accept an HDR change
+// without making it.
 //
 // Two groups of functions are exported:
 //
@@ -16,10 +18,11 @@
 
 #define GSYNCSWITCH_API extern "C" __declspec(dllexport)
 
-// Our own error codes. NVAPI error codes are all negative, so these can't clash.
+// NVAPI error codes are all negative, so our own error codes and those from Windows can't clash with them.
 enum {
 	ERROR_NO_HDR_DISPLAY = 1,
 	ERROR_BAD_VALUE = 2,
+	ERROR_WINDOWS = 0x10000,	// Added to an error code from Windows
 };
 
 enum {
@@ -119,58 +122,93 @@ namespace {
 	}
 
 	struct HdrDisplay {
-		NvU32 id;
-		NV_HDR_COLOR_DATA color;
+		LUID adapter;
+		UINT32 target;
+		bool on;
+		bool hasHdrState;	// Windows 11 24H2 and later have a call of their own for HDR
 	};
 
-	// Finds every active display that supports HDR, on every GPU. NVAPI must be loaded.
-	NvAPI_Status FindHdrDisplays(std::vector<HdrDisplay>& found) {
-		NvU32 gpuCount = 0;
-		NvPhysicalGpuHandle gpus[NVAPI_MAX_PHYSICAL_GPUS] = {};
-		NvAPI_Status status = NvAPI_EnumPhysicalGPUs(gpus, &gpuCount);
-		if (status != NVAPI_OK) return status;
+	template <typename Packet>
+	Packet MakePacket(DISPLAYCONFIG_DEVICE_INFO_TYPE type, LUID adapter, UINT32 target) {
+		Packet packet = {};
+		packet.header.type = type;
+		packet.header.size = sizeof(packet);
+		packet.header.adapterId = adapter;
+		packet.header.id = target;
+		return packet;
+	}
 
-		for (NvU32 gpu = 0; gpu < gpuCount; gpu++) {
-			NvU32 count = 0;
-			status = NvAPI_GPU_GetConnectedDisplayIds(gpus[gpu], NULL, &count, 0);
-			if (status == NVAPI_NO_CONNECTOR_FOUND) continue;
-			if (status != NVAPI_OK) return status;
-			if (count == 0) continue;
+	int FromWindows(LONG error) {
+		return error == ERROR_SUCCESS ? 0 : ERROR_WINDOWS + (int)error;
+	}
 
-			std::vector<NV_GPU_DISPLAYIDS> displays(count);
-			for (NV_GPU_DISPLAYIDS& display : displays) display.version = NV_GPU_DISPLAYIDS_VER;
-			status = NvAPI_GPU_GetConnectedDisplayIds(gpus[gpu], displays.data(), &count, 0);
-			if (status != NVAPI_OK) return status;
+	// Finds every active display that supports HDR.
+	int FindHdrDisplays(std::vector<HdrDisplay>& found) {
+		std::vector<DISPLAYCONFIG_PATH_INFO> paths;
+		std::vector<DISPLAYCONFIG_MODE_INFO> modes;
+		UINT32 pathCount = 0;
+		UINT32 modeCount = 0;
+		LONG error;
+		do {
+			// A display can be plugged in between the two calls, and then the buffers are too small.
+			error = GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount);
+			if (error != ERROR_SUCCESS) return FromWindows(error);
+			paths.resize(pathCount);
+			modes.resize(modeCount);
+			error = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount, modes.data(), NULL);
+		} while (error == ERROR_INSUFFICIENT_BUFFER);
+		if (error != ERROR_SUCCESS) return FromWindows(error);
 
-			for (NvU32 i = 0; i < count && i < displays.size(); i++) {
-				if (!displays[i].isActive) continue;
+		for (UINT32 i = 0; i < pathCount; i++) {
+			HdrDisplay display = {};
+			display.adapter = paths[i].targetInfo.adapterId;
+			display.target = paths[i].targetInfo.id;
 
-				NV_HDR_CAPABILITIES capabilities = {};
-				capabilities.version = NV_HDR_CAPABILITIES_VER;
-				if (NvAPI_Disp_GetHdrCapabilities(displays[i].displayId, &capabilities) != NVAPI_OK) continue;
-				if (!capabilities.isST2084EotfSupported) continue;
-
-				HdrDisplay display = {};
-				display.id = displays[i].displayId;
-				display.color.version = NV_HDR_COLOR_DATA_VER;
-				display.color.cmd = NV_HDR_CMD_GET;
-				display.color.static_metadata_descriptor_id = NV_STATIC_METADATA_TYPE_1;
-				status = NvAPI_Disp_HdrColorControl(display.id, &display.color);
-				if (status != NVAPI_OK) return status;
-				found.push_back(display);
+			auto info2 = MakePacket<DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2>(
+				DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2, display.adapter, display.target);
+			if (DisplayConfigGetDeviceInfo(&info2.header) == ERROR_SUCCESS) {
+				if (!info2.highDynamicRangeSupported) continue;
+				display.hasHdrState = true;
+				display.on = info2.activeColorMode == DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR;
 			}
+			else {
+				auto info = MakePacket<DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>(
+					DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO, display.adapter, display.target);
+				error = DisplayConfigGetDeviceInfo(&info.header);
+				if (error != ERROR_SUCCESS) return FromWindows(error);
+				if (!info.advancedColorSupported) continue;
+				// wideColorEnforced means automatic colour management of an SDR display, which isn't HDR.
+				display.on = info.advancedColorEnabled && !info.wideColorEnforced;
+			}
+			found.push_back(display);
 		}
-		return NVAPI_OK;
+		return 0;
+	}
+
+	int SwitchHdrDisplay(const HdrDisplay& display, bool on) {
+		if (display.hasHdrState) {
+			auto state = MakePacket<DISPLAYCONFIG_SET_HDR_STATE>(
+				DISPLAYCONFIG_DEVICE_INFO_SET_HDR_STATE, display.adapter, display.target);
+			state.enableHdr = on;
+			return FromWindows(DisplayConfigSetDeviceInfo(&state.header));
+		}
+		auto state = MakePacket<DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE>(
+			DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE, display.adapter, display.target);
+		state.enableAdvancedColor = on;
+		return FromWindows(DisplayConfigSetDeviceInfo(&state.header));
 	}
 
 }
 
 GSYNCSWITCH_API void NVAPIWrapperGetErrorMessage(int status, char* message, int size) {
-	NvAPI_ShortString text = { 0 };
+	char text[256] = { 0 };
 	if (status == ERROR_NO_HDR_DISPLAY)
 		strncpy_s(text, "no active display supports HDR", _TRUNCATE);
 	else if (status == ERROR_BAD_VALUE)
 		strncpy_s(text, "the value is out of range", _TRUNCATE);
+	else if (status >= ERROR_WINDOWS)
+		FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS | FORMAT_MESSAGE_MAX_WIDTH_MASK,
+			NULL, status - ERROR_WINDOWS, 0, text, sizeof(text), NULL);
 	else
 		NvAPI_GetErrorMessage((NvAPI_Status)status, text);
 	strncpy_s(message, size, text, _TRUNCATE);
@@ -252,39 +290,31 @@ GSYNCSWITCH_API int NVAPIWrapperSetFrameLimiter(int fps) {
 // HDR. state is one of the HDR_ values, across all active displays that support HDR.
 GSYNCSWITCH_API int NVAPIWrapperGetHDR(int* state) {
 	*state = HDR_OFF;
-	NvApi api;
-	if (api.status != NVAPI_OK) return api.status;
 	std::vector<HdrDisplay> displays;
-	NvAPI_Status status = FindHdrDisplays(displays);
-	if (status != NVAPI_OK) return status;
+	int status = FindHdrDisplays(displays);
+	if (status != 0) return status;
 	if (displays.empty()) return ERROR_NO_HDR_DISPLAY;
 
 	size_t on = 0;
 	for (const HdrDisplay& display : displays)
-		if (display.color.hdrMode != NV_HDR_MODE_OFF) on++;
+		if (display.on) on++;
 	*state = on == 0 ? HDR_OFF : on == displays.size() ? HDR_ON : HDR_MIXED;
-	return NVAPI_OK;
+	return 0;
 }
 
 // Puts every active display that supports HDR in the same state. If one fails, the others are still tried,
 // and the first error is returned.
 GSYNCSWITCH_API int NVAPIWrapperSetHDR(int on) {
-	NvApi api;
-	if (api.status != NVAPI_OK) return api.status;
 	std::vector<HdrDisplay> displays;
-	NvAPI_Status status = FindHdrDisplays(displays);
-	if (status != NVAPI_OK) return status;
+	int status = FindHdrDisplays(displays);
+	if (status != 0) return status;
 	if (displays.empty()) return ERROR_NO_HDR_DISPLAY;
 
-	NvAPI_Status firstError = NVAPI_OK;
-	for (HdrDisplay& display : displays) {
-		if ((on != 0) == (display.color.hdrMode != NV_HDR_MODE_OFF)) continue;
-		display.color.version = NV_HDR_COLOR_DATA_VER;
-		display.color.cmd = NV_HDR_CMD_SET;
-		display.color.static_metadata_descriptor_id = NV_STATIC_METADATA_TYPE_1;
-		display.color.hdrMode = on ? NV_HDR_MODE_UHDA : NV_HDR_MODE_OFF;
-		status = NvAPI_Disp_HdrColorControl(display.id, &display.color);
-		if (status != NVAPI_OK && firstError == NVAPI_OK) firstError = status;
+	int firstError = 0;
+	for (const HdrDisplay& display : displays) {
+		if (display.on == (on != 0)) continue;
+		status = SwitchHdrDisplay(display, on != 0);
+		if (firstError == 0) firstError = status;
 	}
 	return firstError;
 }

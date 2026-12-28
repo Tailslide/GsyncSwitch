@@ -134,8 +134,7 @@ namespace GsyncSwitchCli
         {
             GsyncSwitchAPI.SetHdr(on);
 
-            // The driver sometimes accepts the change without making it, and displays take a moment to
-            // switch, so wait until they have.
+            // Displays take a moment to switch, so wait until they have.
             HdrState wanted = on ? HdrState.On : HdrState.Off;
             HdrState actual = GsyncSwitchAPI.GetHdr();
             for (int i = 0; i < 12 && actual != wanted; i++)
@@ -144,7 +143,7 @@ namespace GsyncSwitchCli
                 actual = GsyncSwitchAPI.GetHdr();
             }
             if (actual != wanted)
-                return Failed("the driver accepted the HDR change, but it did not take effect. Windows key + Alt + B switches HDR from Windows itself.");
+                return Failed("Windows accepted the HDR change, but it did not take effect.");
 
             Console.WriteLine($"HDR: {DescribeHdr()}");
             return ExitOk;
