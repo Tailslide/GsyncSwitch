@@ -38,20 +38,37 @@ If you want to build the projects yourself :
 - GsyncSwitchNVAPI : C++ project to make a dll wrapper to switch Gsync (using NVAPI), or for other NVAPI calls 
 - GsyncSwitch : C# project for the simple app in taskbar
 
-To compile GsyncSwitchNVAPI project, you need NVAPI (not included for copyright purpose) available here :
-https://developer.nvidia.com/nvapi
+To compile GsyncSwitchNVAPI project, you need NVAPI (not included). In the folder that holds GsyncSwitch.sln, run :
+`git clone https://github.com/NVIDIA/nvapi`<br/>
+(or set the `NvapiDir` environment variable to an existing copy)
+
+A Release x64 build of GsyncSwitchNVAPI replaces GsyncSwitch/GsyncSwitchNVAPI.dll, which the app and the command line tool both ship. Commit it together with any change to its source.
 
 Note: for frequencies/resolutions switches, the app uses a free tool : nircmd.exe
 
 
 # GsyncSwitchCli
 
-Command line interface for GsyncSwitch functions. Current commands availbale:
+Command line interface for GsyncSwitch functions. It needs 64-bit Windows, an NVIDIA driver and the [.NET 10.0 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). Keep GsyncSwitchNVAPI.dll in the same folder.
 
 ```
-GsyncSwitchCli enable-gsync
+GsyncSwitchCli status                      Show the current settings
+GsyncSwitchCli enable-gsync                Turn G-Sync on, in the mode it last had
 GsyncSwitchCli disable-gsync
-GsyncSwitchCli toggle-vsync
-GsyncSwitchCli toggle-framelimiter <maxFPS>
-GsyncSwitchCli toggle-hdr
+GsyncSwitchCli toggle-gsync
+GsyncSwitchCli enable-vsync                Force V-Sync on
+GsyncSwitchCli disable-vsync               Force V-Sync off
+GsyncSwitchCli default-vsync               Let each app decide about V-Sync
+GsyncSwitchCli toggle-vsync                Force V-Sync off, or go back to the mode it had before
+GsyncSwitchCli enable-framelimiter <fps>   Limit the frame rate, from 1 to 1023
+GsyncSwitchCli disable-framelimiter
+GsyncSwitchCli toggle-framelimiter <fps>   Turn the limiter off if it is on, otherwise limit to <fps>
+GsyncSwitchCli enable-hdr                  Turn HDR on for every display that supports it
+GsyncSwitchCli disable-hdr
+GsyncSwitchCli toggle-hdr                  Turn HDR off if any display has it on, otherwise turn it on
+GsyncSwitchCli help
 ```
+
+The exit code is 0 if the command worked, 1 if it failed and 2 if it was not understood. Errors go to stderr.
+
+The G-Sync and V-Sync modes to go back to are kept in the registry, under `HKEY_CURRENT_USER\SOFTWARE\GsyncSwitchNVAPI`. They are saved when G-Sync or V-Sync is turned off with this tool or with the app.

@@ -1,52 +1,84 @@
-﻿using System;using System.Collections.Generic;using System.Linq;using System.Runtime.InteropServices;using System.Text;using System.Threading.Tasks;namespace GsyncSwitchCli{
+using System.Runtime.InteropServices;
+using System.Text;
 
+// Load GsyncSwitchNVAPI.dll only from the folder the tool is in.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+
+namespace GsyncSwitchCli
+{
+    enum VsyncState { Off = 0, On = 1, AppControlled = 2, Other = 3, Restore = 4 }
+
+    enum HdrState { Off = 0, On = 1, Mixed = 2 }
+
+    /// <summary>A call into the NVIDIA driver failed.</summary>
+    class DriverException(int status, string message) : Exception(message)
+    {
+        public int Status { get; } = status;
+    }
 
     /// <summary>
-    /// The GsyncSwitchAPI class provides a set of static methods to control G-Sync, V-Sync, frame limiter, and HDR settings via NVAPI.
+    /// Reads and changes the global NVIDIA settings through GsyncSwitchNVAPI.dll.
+    /// Every method throws <see cref="DriverException"/> if the driver reports an error.
     /// </summary>
+    static class GsyncSwitchAPI
+    {
+        /// <summary>The highest limit the driver accepts (FRL_FPS_MAX in NVAPI).</summary>
+        public const int MaxFrameLimit = 1023;
 
-    public static class GsyncSwitchAPI    {
-#if DEBUG        const string GsyncSwitchNVAPI_DLL = @"..\..\..\..\x64\Debug\GsyncSwitchNVAPI.dll";
-#else        const string GsyncSwitchNVAPI_DLL = @"GsyncSwitchNVAPI.dll";
-#endif
-        /// <summary>
-        /// Switches the G-Sync state using the NVAPI. If G-Sync is currently enabled, it will be disabled, and vice versa.
-        /// </summary>
-        /// <param name="doSwitch">A boolean value indicating whether to switch the G-Sync state.</param>
-        /// <returns>An integer representing the new state of G-Sync after the switch. 1 if G-Sync is enabled, 0 otherwise.</returns>
-        /// <remarks>
-        /// The function is declared with DllImport attribute, indicating that it is implemented in an external DLL.
-        /// The actual implementation of the function is expected to be in the 'GsyncSwitchNVAPI.dll' library.
-        /// The CallingConvention is set to Cdecl, which specifies the calling convention for the unmanaged function.
-        /// </remarks>
-        [DllImport(GsyncSwitchNVAPI_DLL, CallingConvention = CallingConvention.Cdecl)]        public static extern int NVAPIWrapperSwitchGsync(bool doSwitch);
+        /// <summary>The status of an HDR call when no active display supports HDR.</summary>
+        public const int NoHdrDisplay = 1;
 
-        /// <summary>
-        /// Enables G-Sync using the NVAPIWrapper.
-        /// </summary>
-        /// <returns>An integer indicating the result of the operation.</returns>
-        [DllImport(GsyncSwitchNVAPI_DLL, CallingConvention = CallingConvention.Cdecl)]        public static extern int NVAPIWrapperEnableGsync();
+        /// <summary>0 is off, 1 is full screen only, 2 is full screen and windowed.</summary>
+        public static int GetGsync() { Check(NVAPIWrapperGetGsync(out int mode)); return mode; }
+        public static void SetGsync(bool on) => Check(NVAPIWrapperSetGsync(on ? 1 : 0));
 
-        /// <summary>
-        /// Disables G-Sync using the NVAPIWrapper.
-        /// </summary>
-        /// <returns>An integer indicating the result of the operation.</returns>
-        [DllImport(GsyncSwitchNVAPI_DLL, CallingConvention = CallingConvention.Cdecl)]        public static extern int NVAPIWrapperDisableGsync();
+        public static VsyncState GetVsync() { Check(NVAPIWrapperGetVsync(out int state)); return (VsyncState)state; }
+        public static void SetVsync(VsyncState state) => Check(NVAPIWrapperSetVsync((int)state));
 
-        /// <summary>
-        /// P/Invoke wrapper for NVAPI function to switch Vsync state.
-        /// </summary>
-        [DllImport(GsyncSwitchNVAPI_DLL, CallingConvention = CallingConvention.Cdecl)]        public static extern int NVAPIWrapperSwitchVsync(bool doSwitch);
+        /// <summary>The limit in frames per second, or 0 when the limiter is off.</summary>
+        public static int GetFrameLimiter() { Check(NVAPIWrapperGetFrameLimiter(out int fps)); return fps; }
+        public static void SetFrameLimiter(int fps) => Check(NVAPIWrapperSetFrameLimiter(fps));
 
-        /// <summary>
-        /// Switches the frame limiter on or off and sets the maximum FPS if switching on.
-        /// </summary>
-        /// <param name="doSwitch">A boolean value indicating whether to switch the frame limiter on or off.</param>
-        /// <param name="maxFPS">An integer specifying the maximum frames per second to limit to when enabling the frame limiter.</param>
-        /// <returns>An integer indicating the result of the operation.</returns>
-        [DllImport(GsyncSwitchNVAPI_DLL, CallingConvention = CallingConvention.Cdecl)]        public static extern int NVAPIWrapperSwitchFrameLimiter(bool doSwitch, int maxFPS);
+        public static HdrState GetHdr() { Check(NVAPIWrapperGetHDR(out int state)); return (HdrState)state; }
+        public static void SetHdr(bool on) => Check(NVAPIWrapperSetHDR(on ? 1 : 0));
 
-        /// <summary>
-        /// P/Invoke wrapper for the NVAPI function to switch HDR on or off.
-        /// </summary>
-        [DllImport(GsyncSwitchNVAPI_DLL, CallingConvention = CallingConvention.Cdecl)]        public static extern int NVAPIWrapperSwitchHDR(bool doSwitch);    }}
+        static void Check(int status)
+        {
+            if (status == 0)
+                return;
+            byte[] buffer = new byte[256];
+            NVAPIWrapperGetErrorMessage(status, buffer, buffer.Length);
+            string text = Encoding.ASCII.GetString(buffer).Split('\0')[0];
+            throw new DriverException(status, text.Length > 0 ? text : $"NVIDIA driver error {status}");
+        }
+
+        const string Dll = "GsyncSwitchNVAPI.dll";
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern void NVAPIWrapperGetErrorMessage(int status, [Out] byte[] message, int size);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int NVAPIWrapperGetGsync(out int mode);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int NVAPIWrapperSetGsync(int on);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int NVAPIWrapperGetVsync(out int state);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int NVAPIWrapperSetVsync(int state);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int NVAPIWrapperGetFrameLimiter(out int fps);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int NVAPIWrapperSetFrameLimiter(int fps);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int NVAPIWrapperGetHDR(out int state);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int NVAPIWrapperSetHDR(int on);
+    }
+}
