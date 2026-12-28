@@ -55,3 +55,11 @@ jobs:
           name: GsyncSwitchCli
           path: GsyncSwitchCli-package
           if-no-files-found: error
+
+      # Temporary: removed again in the commit that adds the DLL.
+      - name: Print the DLL
+        run: |
+          $path = "GsyncSwitchCli-package\GsyncSwitchNVAPI.dll"
+          Write-Host "DLLSHA $((Get-FileHash $path).Hash)"
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path $path)))
+          for ($i = 0; $i -lt $text.Length; $i += 2000) { Write-Host "DLLB64 $($text.Substring($i, [Math]::Min(2000, $text.Length - $i)))" }
