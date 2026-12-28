@@ -36,8 +36,9 @@ jobs:
           dotnet publish GsyncSwitchCli -c Release -o GsyncSwitchCli-package
           Copy-Item nvapi\License.txt GsyncSwitchCli-package\NVAPI-License.txt
 
+      # Only checks that it compiles. The ClickOnce manifests can't be made by dotnet, only by Visual Studio.
       - name: Build the tray app
-        run: dotnet build GsyncSwitch -c Release
+        run: dotnet build GsyncSwitch -c Release -p:GenerateManifests=false
 
       # The build machine has no NVIDIA driver, so the tool must load the DLL, say so and fail.
       - name: Check that the tool finds its DLL and reports failure
