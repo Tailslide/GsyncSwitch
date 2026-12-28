@@ -244,4 +244,5 @@ paket-files/
 .idea/
 *.sln.iml
 
-
+# NVIDIA NVAPI, needed to build GsyncSwitchNVAPI
+/nvapi/

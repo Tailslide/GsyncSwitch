@@ -1,0 +1,57 @@
+name: Build
+
+on:
+  push:
+    branches: [cli]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      # The commit of https://github.com/NVIDIA/nvapi to build with
+      NVAPI_COMMIT: 51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: microsoft/setup-msbuild@v3
+
+      - name: Get NVAPI
+        run: |
+          git init -q nvapi
+          git -C nvapi fetch -q --depth 1 https://github.com/NVIDIA/nvapi $env:NVAPI_COMMIT
+          git -C nvapi checkout -q FETCH_HEAD
+
+      - name: Build GsyncSwitchNVAPI.dll
+        run: msbuild GsyncSwitchNVAPI\GsyncSwitchEXE.vcxproj -p:Configuration=Release -p:Platform=x64
+
+      - name: Build the command line tool
+        run: |
+          dotnet publish GsyncSwitchCli -c Release -o GsyncSwitchCli-package
+          Copy-Item nvapi\License.txt GsyncSwitchCli-package\NVAPI-License.txt
+
+      # Only checks that it compiles. The ClickOnce manifests can't be made by dotnet, only by Visual Studio.
+      - name: Build the tray app
+        run: dotnet build GsyncSwitch -c Release -p:GenerateManifests=false
+
+      # The build machine has no NVIDIA driver, so the tool must load the DLL, say so and fail.
+      - name: Check that the tool finds its DLL and reports failure
+        run: |
+          $output = & GsyncSwitchCli-package\GsyncSwitchCli.exe enable-gsync 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $output
+          if ($code -ne 1) { throw "Expected exit code 1, got $code" }
+          if ($output -match "GsyncSwitchNVAPI.dll") { throw "The DLL did not load" }
+          exit 0
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: GsyncSwitchCli
+          path: GsyncSwitchCli-package
+          if-no-files-found: error

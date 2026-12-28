@@ -25,6 +25,8 @@
     <RootNamespace>GsyncSwitchEXE</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
     <ProjectName>GsyncSwitchNVAPI</ProjectName>
+    <!-- A clone of https://github.com/NVIDIA/nvapi. Set the NvapiDir environment variable to keep it elsewhere. -->
+    <NvapiDir Condition="'$(NvapiDir)'==''">$(MSBuildProjectDirectory)\..\nvapi</NvapiDir>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
@@ -89,10 +91,13 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>WIN32;_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
+      <AdditionalIncludeDirectories>$(NvapiDir)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalLibraryDirectories>$(NvapiDir)\x86</AdditionalLibraryDirectories>
+      <AdditionalDependencies>nvapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
@@ -104,13 +109,13 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <AdditionalIncludeDirectories>C:\Users\srouy\OneDrive\Dev\NVAPI\INCDIR</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(NvapiDir)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\Users\srouy\OneDrive\Dev\NVIDIA devt\R510-developer\x86</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories>$(NvapiDir)\x86</AdditionalLibraryDirectories>
       <AdditionalDependencies>nvapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
@@ -120,13 +125,13 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>C:\Users\srouy\OneDrive\Dev\NVAPI\INCDIR</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(NvapiDir)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\Users\srouy\OneDrive\Dev\NVAPI\lib</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories>$(NvapiDir)\amd64</AdditionalLibraryDirectories>
       <AdditionalDependencies>nvapi64.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
@@ -138,7 +143,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>C:\Users\srouy\OneDrive\Dev\NVAPI\INCDIR</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(NvapiDir)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
     <Link>
@@ -146,7 +151,7 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\Users\srouy\OneDrive\Dev\NVAPI\lib</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories>$(NvapiDir)\amd64</AdditionalLibraryDirectories>
       <AdditionalDependencies>nvapi64.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <EntryPointSymbol>
       </EntryPointSymbol>
@@ -155,10 +160,14 @@
   <ItemGroup>
     <ClCompile Include="GsyncSwitchNVAPIWrapper.cpp" />
   </ItemGroup>
-  <ItemGroup>
-    <ClInclude Include="GsyncSwitchEXE.h" />
-  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+  <Target Name="CheckNvapi" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(NvapiDir)\nvapi.h')" Text="NVAPI was not found in $(NvapiDir). Run: git clone https://github.com/NVIDIA/nvapi in the folder that holds GsyncSwitch.sln" />
+  </Target>
+  <!-- The tray app and the command line tool both ship this copy, so it must match the source. -->
+  <Target Name="UpdateCheckedInDll" AfterTargets="Build" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MSBuildProjectDirectory)\..\GsyncSwitch" />
+  </Target>
 </Project>
