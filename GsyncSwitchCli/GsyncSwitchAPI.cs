@@ -49,7 +49,9 @@ namespace GsyncSwitchCli
             byte[] buffer = new byte[256];
             NVAPIWrapperGetErrorMessage(status, buffer, buffer.Length);
             string text = Encoding.ASCII.GetString(buffer).Split('\0')[0];
-            throw new DriverException(status, text.Length > 0 ? text : $"error {status}");
+            if (text.Length == 0)  // NVAPI has no text for its errors when there is no NVIDIA driver.
+                text = $"the NVIDIA driver could not be loaded (error {status})";
+            throw new DriverException(status, text);
         }
 
         const string Dll = "GsyncSwitchNVAPI.dll";
